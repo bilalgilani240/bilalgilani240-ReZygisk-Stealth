@@ -14,6 +14,16 @@ fi
 
 cd "$MODDIR"
 
+# Ensure SELinux contexts allow zygote64 to dlopen ReZygisk on late-load LKM (GhostLock)
+chcon -R u:object_r:system_file:s0 "$MODDIR/lib" "$MODDIR/lib64" "/data/adb/rezygisk" 2>/dev/null || true
+
+# If post-fs-data was skipped (late-load LKM exploit or hot reboot), start ReZygisk daemon now
+if ! pgrep -x "zygiskd64" >/dev/null 2>&1 && [ -f "$MODDIR/post-fs-data.sh" ]; then
+  set +e
+  sh "$MODDIR/post-fs-data.sh"
+  set -e
+fi
+
 if [ "$(which magisk)" ]; then
   for file in ../*; do
     if [ -d "$file" ] && [ -d "$file/zygisk" ] && ! [ -f "$file/disable" ]; then
