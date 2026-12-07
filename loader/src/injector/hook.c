@@ -1,3 +1,6 @@
+#include <errno.h>
+#include <stdarg.h>
+#include <sys/mount.h>
 #include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -228,6 +231,31 @@ static bool update_mnt_ns(enum mount_namespace_state mns_state, bool dry_run) {
 
   return true;
 }
+static bool stealth_active = false;
+
+static bool is_stealth_hidden_path(const char *path) {
+  if (!path) return false;
+  return (strncmp(path, "/data/adb", 9) == 0 ||
+          strstr(path, "/ksu") != NULL ||
+          strstr(path, "rezygisk") != NULL ||
+          strstr(path, "zygisk") != NULL ||
+          strstr(path, "magisk") != NULL);
+}
+
+static void stealth_scrub_mounts(void) {
+  /* Detach residual root/module mounts inside the isolated app mount namespace */
+  const char *targets[] = {
+    "/data/adb/modules",
+    "/data/adb/ksu",
+    "/data/adb/rezygisk",
+    "/data/adb",
+    "/debug_ramdisk",
+    NULL
+  };
+  for (int i = 0; targets[i] != NULL; i++) {
+    umount2(targets[i], MNT_DETACH);
+  }
+}
 
 /* INFO: Hook function declarations */
 #define DCL_HOOK_FUNC(ret, func, ...) \
@@ -241,6 +269,36 @@ static bool update_mnt_ns(enum mount_namespace_state mns_state, bool dry_run) {
 */
 DCL_HOOK_FUNC(int, fork) {
   return (g_ctx && g_ctx->pid >= 0) ? g_ctx->pid : old_fork();
+}
+DCL_HOOK_FUNC(int, faccessat, int dirfd, const char *pathname, int mode, int flags) {
+  if (stealth_active && is_stealth_hidden_path(pathname)) {
+    errno = ENOENT;
+    return -1;
+  }
+  return old_faccessat(dirfd, pathname, mode, flags);
+}
+
+DCL_HOOK_FUNC(int, fstatat, int dirfd, const char *pathname, struct stat *statbuf, int flags) {
+  if (stealth_active && is_stealth_hidden_path(pathname)) {
+    errno = ENOENT;
+    return -1;
+  }
+  return old_fstatat(dirfd, pathname, statbuf, flags);
+}
+
+DCL_HOOK_FUNC(int, openat, int dirfd, const char *pathname, int flags, ...) {
+  if (stealth_active && is_stealth_hidden_path(pathname)) {
+    errno = ENOENT;
+    return -1;
+  }
+  mode_t mode = 0;
+  if (flags & O_CREAT) {
+    va_list ap;
+    va_start(ap, flags);
+    mode = va_arg(ap, mode_t);
+    va_end(ap);
+  }
+  return old_openat(dirfd, pathname, flags, mode);
 }
 
 /* INFO: file_path is a std::string in the actual class. We represent it as opaque bytes. */
