@@ -1364,8 +1364,10 @@ static void rz_app_specialize_pre(struct zygisk_context *ctx) {
   */
   bool in_denylist = (ctx->info_flags & PROCESS_ON_DENYLIST) == PROCESS_ON_DENYLIST;
   if (in_denylist) {
+    stealth_active = true;
     FLAG_SET(ctx, DO_REVERT_UNMOUNT);
     update_mnt_ns(Clean, false);
+    stealth_scrub_mounts();
   }
 
   /* INFO: Executed after setns to ensure a module can update the mounts of an
@@ -1381,8 +1383,11 @@ static void rz_app_specialize_pre(struct zygisk_context *ctx) {
               modules are loaded and executed, so that the modules can have
               the chance to request it.
   */
-  if (!in_denylist && FLAG_GET(ctx, DO_REVERT_UNMOUNT))
+  if (!in_denylist && FLAG_GET(ctx, DO_REVERT_UNMOUNT)) {
+    stealth_active = true;
     update_mnt_ns(Clean, false);
+    stealth_scrub_mounts();
+  }
 }
 
 static void rz_app_specialize_post(struct zygisk_context *ctx) {
@@ -1569,6 +1574,9 @@ void hook_functions(void) {
   PLT_HOOK_REGISTER("libandroid_runtime.so", fork, false);
   PLT_HOOK_REGISTER("libandroid_runtime.so", strdup, false);
   PLT_HOOK_REGISTER("libandroid_runtime.so", property_get, false);
+  PLT_HOOK_REGISTER("libandroid_runtime.so", faccessat, false);
+  PLT_HOOK_REGISTER("libandroid_runtime.so", fstatat, false);
+  PLT_HOOK_REGISTER("libandroid_runtime.so", openat, false);
 
   if (!PLT_HOOK_REGISTER("libandroid_runtime.so", _ZNK18FileDescriptorInfo14ReopenOrDetach, true))
     PLT_HOOK_REGISTER("libandroid_runtime.so", _ZNK18FileDescriptorInfo10ReopenFile, true);
@@ -1596,6 +1604,14 @@ static void hook_unloader(void) {
 static void unhook_functions(void) {
   PLT_HOOK_UNREGISTER("libandroid_runtime.so", fork, false);
   PLT_HOOK_UNREGISTER("libandroid_runtime.so", strdup, false);
+
+  if (old_faccessat)
+    PLT_HOOK_UNREGISTER("libandroid_runtime.so", faccessat, false);
+  if (old_fstatat)
+    PLT_HOOK_UNREGISTER("libandroid_runtime.so", fstatat, false);
+  if (old_openat)
+    PLT_HOOK_UNREGISTER("libandroid_runtime.so", openat, false);
+
   if (old__ZNK18FileDescriptorInfo14ReopenOrDetach)
     PLT_HOOK_UNREGISTER("libandroid_runtime.so", _ZNK18FileDescriptorInfo14ReopenOrDetach, true);
   else if (old__ZNK18FileDescriptorInfo10ReopenFile)
