@@ -1,8 +1,8 @@
-name: Untrusted CI
+name: Build Stealth Zip
 
 on:
-  pull_request:
-  merge_group:
+  push:
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
         with:
           submodules: "recursive"
           fetch-depth: 0
@@ -19,17 +19,16 @@ jobs:
         run: echo "NDK_PATH=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
 
       - name: Build
-        run: |
-          make all -j$(nproc)
+        run: make all -j$(nproc)
 
       - name: Upload release
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
+          name: ReZygisk-Stealth-release
           path: "build/out/ReZygisk-v*-release.zip"
-          archive: false
 
       - name: Upload debug
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
+          name: ReZygisk-Stealth-debug
           path: "build/out/ReZygisk-v*-debug.zip"
-          archive: false
